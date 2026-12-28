@@ -1,4 +1,4 @@
-const CACHE = 'trip-v20';   // 改版時把號碼加一
+const CACHE = 'trip-v21';   // 改版時把號碼加一
 const SHELL = ['/', '/styles.css', '/app.js', '/seed.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));

@@ -78,7 +78,7 @@ const save = (k, v) => kv('readwrite', s => s.put(v, k));
 let T = null;               // 目前旅程 {id, items, queue, since, sinceId, create}
 let index = { current: null, list: {} };
 const remove = k => kv('readwrite', s => s.delete(k));
-let tab = 'home', day = null, spotShow = '全部', packWho = '全部', packNew = '', status = '', syncing = false, timer;
+let tab = 'plan', day = null, spotShow = '全部', packWho = '全部', packNew = '', status = '', syncing = false, timer;
 
 const persist = () => T && save('trip:' + T.id, T).catch(() => toast('這台裝置空間不足，無法儲存'));
 
@@ -767,7 +767,13 @@ function quickAdd(f) {
 }
 document.addEventListener('submit', e => { if (e.target.matches('[data-quick]')) { e.preventDefault(); quickAdd(e.target); } });
 addEventListener('online', () => schedule(0));
-document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(0); });
+// 離開超過 30 分鐘或跨日後回來，視為重新打開：回到每日行程的當日（短暫切去看地圖則留在原畫面）
+let leftAt = 0, leftDay = '';
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { leftAt = Date.now(); leftDay = ymd(new Date()); return; }
+  if (leftAt && T && !$('#sheet').open && (Date.now() - leftAt > 30 * 60000 || leftDay !== ymd(new Date()))) { tab = 'plan'; day = null; render(); }
+  schedule(0);
+});
 async function fromHash() {
   const id = location.hash.startsWith('#t=') && tripFrom(location.hash);
   if (!id) return false;
