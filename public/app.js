@@ -154,6 +154,7 @@ async function sync() {
       await save('trip:' + t.id, t);
     }
     setStatus('已同步');
+    if (t === T && !t.queue.length) upgradeSeed();
     const name = t === T && tripData().name;
     if (name && index.list[t.id] !== name) { index.list[t.id] = name; await save('index', index); }
     if (changed && t === T) render();
@@ -774,10 +775,38 @@ async function fromHash() {
   await openTrip(id);
   return true;
 }
+// 內建行程：第一次開啟時自動建立
+async function addSeed() {
+  await openTrip(uid(16), true);
+  for (const r of SEED.data) T.queue.push({ id: r.id, kind: r.kind, patch: r.data });
+  index.list[T.id] = SEED.name;
+  await persist(); await save('index', index); render(); schedule(400);
+}
+// 行程文件更新後：用新內容蓋過行程；打勾、指定的人、成員、記帳和自己新增的項目都保留
+function upgradeSeed() {
+  if (!(tripData().seed < SEED.version)) return;
+  const ids = new Set(SEED.data.map(r => r.id));
+  for (const r of SEED.data) {
+    if (r.kind === 'person') continue;
+    const patch = { ...r.data };
+    if (T.items[r.id]) { delete patch.done; delete patch.owner; delete patch.created; }
+    T.queue.push({ id: r.id, kind: r.kind, patch });
+  }
+  for (const [id, it] of Object.entries(T.items))
+    if (id.startsWith('bz') && !ids.has(id) && !it.deleted) T.queue.push({ id, kind: it.kind, patch: {}, deleted: true });
+  persist(); render(); toast('行程已更新');
+}
 addEventListener('hashchange', fromHash);
 (async () => {
   index = await load('index') || index;
-  if (!await fromHash()) index.current ? await openTrip(index.current) : welcome();
+  const joined = await fromHash();
+  const first = !await load('seeded');
+  if (first) await save('seeded', true);
+  // 用邀請連結進來的人直接看共用那份，不另外建立
+  if (!joined) {
+    if (first && !Object.values(index.list).includes(SEED.name)) await addSeed();
+    else index.current ? await openTrip(index.current) : welcome();
+  }
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 })();
