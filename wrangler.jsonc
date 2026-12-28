@@ -1,0 +1,8 @@
+{
+  "name": "trip-handbook",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  // 不用填 database_id：Wrangler 4.45 以上第一次部署時會自動建立資料庫
+  "d1_databases": [{ "binding": "DB", "database_name": "trip-handbook-db" }]
+}
