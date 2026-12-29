@@ -393,7 +393,7 @@ function editTrip() {
 
 // ───────── 畫面 ─────────
 const flow = steps => `<div class="flow">${steps.map(([i, t]) => `<div><span class="round">${ic(i)}</span><small>${t}</small></div>`).join('<em>→</em>')}</div>`;
-const TABS = [['pack','bag','行前準備'],['home','plane','航班住宿'],['plan','calendar','每日行程'],['money','money','記帳'],['spot','camera','打卡地點'],['info','book','資料']];
+const TABS = [['pack','bag','行前準備'],['home','plane','航班住宿'],['plan','calendar','每日行程'],['info','book','資料']];
 const tabName = (k, l) => k === 'info' && hasShops() ? '附近超商' : k === 'home' && tripData().type !== '國外' ? '交通住宿' : l;
 const title = k => { const t = TABS.find(x => x[0] === k); return `<div class="title"><span class="round">${ic(t[1])}</span><h1>${tabName(k, t[2])}</h1></div>`; };
 const syncRow = () => `<div class="sync"><button class="plain" data-a="sync" aria-label="更新"><span id="status">${esc(statusText())}</span></button></div>`;
@@ -404,7 +404,7 @@ const editBtn = (k, id) => `<button class="mini" data-a="edit" data-k="${k}" dat
 const pic = p => isImg(p) ? `<img class="photo" src="${p}" alt="" loading="lazy">` : '';
 const note = n => n ? `<p class="soft">${esc(n).replace(/\n/g,'<br>')}</p>` : '';
 const link = (u, t = '開啟連結') => isURL(u) ? `<a class="btn mini" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${ic('link')} ${t}</a> ` : '';
-const mapURL = q => tripData().map === 'Naver' ? `https://map.naver.com/p/search/${encodeURIComponent(q)}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+const mapURL = q => /^https:\/\/naver\.me\/\w+$/.test(q) ? q : tripData().map === 'Naver' ? `https://map.naver.com/p/search/${encodeURIComponent(q)}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 const map = q => q ? `<a class="btn mini" href="${mapURL(q)}" target="_blank" rel="noopener noreferrer">${ic('map')} 地圖</a> ` : '';
 const by = (...k) => (a, b) => { for (const x of k) { const r = String(a[x] || '~').localeCompare(String(b[x] || '~')); if (r) return r; } return (a.created || 0) - (b.created || 0); };
 
@@ -801,8 +801,9 @@ function upgradeSeed() {
     if (T.items[r.id] || T.queue.some(o => o.id === r.id)) { delete patch.done; delete patch.owner; delete patch.created; }
     T.queue.push({ id: r.id, kind: r.kind, patch });
   }
-  for (const [id, it] of Object.entries(T.items))
-    if (id.startsWith('bz') && !ids.has(id) && !it.deleted) T.queue.push({ id, kind: it.kind, patch: {}, deleted: true });
+  const have = new Map([...Object.entries(T.items).map(([id, i]) => [id, i.kind]), ...T.queue.map(o => [o.id, o.kind])]);
+  for (const [id, kind] of have)
+    if (id.startsWith('bz') && !ids.has(id)) T.queue.push({ id, kind, patch: {}, deleted: true });
   persist(); render(); toast('行程已更新');
 }
 addEventListener('hashchange', fromHash);
