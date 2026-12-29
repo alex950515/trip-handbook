@@ -387,6 +387,7 @@ function editTrip() {
       index.list[T.id] = v.name; save('index', index);
       shiftDates(t, v);
       put('trip', 'trip', v);
+      if (v.name.trim() !== String(t.name || '').trim()) setTimeout(checkSameName, 100);
     });
 }
 
@@ -642,11 +643,67 @@ function join() {
   });
 }
 const KINDS = ['store','trip','person','transport','stay','plan','expense','pack','spot','note','day'];
+const rowsNow = () => KINDS.flatMap(k => items(k).map(({ id, ...d }) => ({ id, kind: k, data: d })));
+// 新增、改名或載入範本後，如果和別的旅程同名就提醒
+async function checkSameName() {
+  const cur = T.id, name = String(tripData().name || '').trim();
+  const same = Object.keys(index.list).filter(id => id !== cur && name && index.list[id].trim() === name);
+  if (!same.length) return;
+  const old = await load('trip:' + same[0]);
+  const count = old ? new Set([...Object.keys(old.items), ...old.queue.map(o => o.id)]).size : 0;
+  const how = await askSameName(name, same.length, `原本那份（約 ${count} 筆資料）的內容會換成現在這一份，現在沒有的項目會刪除，無法復原。`, '兩份都保留', '改名稱', true);
+  if (how === 'cancel') return editTrip();
+  if (how !== 'over') return;
+  const rows = rowsNow();
+  await overwrite(same[0], rows);
+  await forget(cur);
+}
 function backup() {
-  const data = KINDS.flatMap(k => items(k).map(({ id, ...d }) => ({ id, kind: k, data: d })));
+  const data = rowsNow();
   const a = Object.assign(document.createElement('a'), { download: `旅遊備份-${ymd(new Date())}.json`,
     href: URL.createObjectURL(new Blob([JSON.stringify({ app: 'trip-handbook', data })], { type: 'application/json' })) });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function askSameName(name, count, note, keep = '另外新增一份', back = '取消', twice) {
+  const d = $('#sheet');
+  d.onchange = d.oninput = null;
+  d.innerHTML = `<h3>已經有「${esc(name)}」</h3>
+    <button class="primary wide" data-x="over">覆蓋原本的旅程</button>
+    <p class="soft">${note}分享連結不變，旅伴看到的也會一起更新。${count > 1 ? `<br>同名旅程有 ${count} 份，只覆蓋其中一份。` : ''}</p>
+    <button class="wide" data-x="new" style="margin-top:14px">${keep}</button>
+    <div class="actions"><button data-x="cancel">${back}</button></div>`;
+  return new Promise(done => {
+    let how = 'cancel';
+    let sure = !twice;
+    d.onclick = e => {
+      const b = e.target.closest('[data-x]'); if (!b) return;
+      if (b.dataset.x === 'over' && !sure) { sure = true; b.textContent = '再按一次，確定覆蓋'; return; }
+      how = b.dataset.x; d.close();
+    };
+    d.addEventListener('close', () => done(how), { once: true });
+    d.showModal();
+  });
+}
+async function overwrite(id, rows) {
+  if (T?.id !== id) await openTrip(id);
+  // 先把旅伴最新的修改抓下來，才知道哪些項目要刪除
+  for (let i = 0; i < 50 && syncing; i++) await new Promise(r => setTimeout(r, 100));
+  await sync();
+  const have = new Map([...Object.entries(T.items).map(([k, i]) => [k, i.kind]), ...T.queue.map(o => [o.id, o.kind])]);
+  const now = {};
+  for (const kind of KINDS) for (const x of items(kind)) now[x.id] = x;
+  const ids = new Set(rows.map(r => r.id));
+  const names = new Set(items('person').map(p => p.name));
+  for (const r of rows) {
+    if (r.kind === 'person' && !now[r.id] && names.has(r.data.name)) continue;
+    const patch = { ...r.data };
+    for (const k of r.kind === 'trip' ? Object.keys(patch) : ['owner', 'done']) if (!patch[k] && now[r.id]?.[k]) delete patch[k];
+    T.queue.push({ id: r.id, kind: r.kind, patch, deleted: false });
+  }
+  for (const [k, kind] of have)
+    if (!ids.has(k) && kind !== 'person' && now[k]) T.queue.push({ id: k, kind, patch: {}, deleted: true });
+  index.list[T.id] = tripData().name || index.list[T.id];
+  await persist(); await save('index', index); render(); schedule(0); toast('已覆蓋');
 }
 function restore() {
   const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
@@ -655,6 +712,13 @@ function restore() {
       const j = JSON.parse(await i.files[0].text());
       const rows = j.data.filter(r => KINDS.includes(r.kind) && /^[A-Za-z0-9_-]{1,40}$/.test(r.id) && r.data && typeof r.data === 'object');
       if (j.app !== 'trip-handbook' || !rows.length) throw 0;
+      const name = String(rows.find(r => r.id === 'trip')?.data.name || '').trim();
+      const same = Object.keys(index.list).filter(id => name && index.list[id].trim() === name);
+      // 有同名旅程時先詢問；目前打開的那份優先
+      const target = same.includes(T?.id) ? T.id : same[0];
+      const how = target ? await askSameName(name, same.length, '內容換成匯入的檔案，檔案裡沒有的項目會刪除；打勾和指定的人會保留。') : 'new';
+      if (how === 'cancel') return;
+      if (how === 'over') return await overwrite(target, rows);
       await openTrip(uid(16), true);
       for (const r of rows) T.queue.push({ id: r.id, kind: r.kind, patch: r.data });
       index.list[T.id] = tripData().name || '匯入的旅程';
@@ -719,6 +783,7 @@ async function loadLiuqiu() {
   add('note', { title: '每人交通＋門票估算', body: '台鐵來回約 810、9127D 來回約 244、船票來回約 450、聯票 120，合計約 1,624 元。住宿、餐飲、租車另計。' });
   index.list[T.id] = '小琉球三天兩夜';
   await persist(); await save('index', index); render(); schedule(0);
+  checkSameName();
 }
 
 document.addEventListener('click', e => {
