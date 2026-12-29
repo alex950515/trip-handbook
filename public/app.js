@@ -557,7 +557,7 @@ function render() {
     <button class="icon yellow" data-a="share" aria-label="邀請旅伴">${ic('share')}</button><button class="mini" data-a="menu">${ic('gear')} 設定</button>`;
   const hide = t.hide || [];   // 這趟用不到的頁籤
   if (hide.includes(tab)) tab = 'plan';
-  $('#tabs').style.gridTemplateColumns = `repeat(${TABS.length - hide.length},1fr)`;
+  $('#tabs').style.gridTemplateColumns = `repeat(${TABS.filter(x => !hide.includes(x[0])).length},1fr)`;
   $('#tabs').innerHTML = TABS.filter(x => !hide.includes(x[0])).map(([k, i, l]) => k === 'money' ? `<a href="${BILL_URL}" target="_blank" rel="noopener">${ic(i)} ${l}</a>` : `<button data-a="tab" data-id="${k}"${k === tab ? ' aria-current="page"' : ''}>${ic(k === 'info' && hasShops() ? 'basket' : i)} ${tabName(k, l)}</button>`).join('');
   $('#view').innerHTML = views[tab]();
   for (const e of document.querySelectorAll('#view [data-draft]')) {
