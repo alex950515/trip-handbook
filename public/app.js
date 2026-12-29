@@ -154,7 +154,6 @@ async function sync() {
       await save('trip:' + t.id, t);
     }
     setStatus('已同步');
-    if (t === T && !t.queue.length) upgradeSeed();
     const name = t === T && tripData().name;
     if (name && index.list[t.id] !== name) { index.list[t.id] = name; await save('index', index); }
     if (changed && t === T) render();
@@ -577,6 +576,7 @@ function filterStops() {
 function welcome() {
   $('#top').innerHTML = `<span class="logo">${ic('plane')}</span><div class="grow"><b>旅遊手冊</b><small>國內、國外都能用</small></div>`;
   $('#view').innerHTML = `<button class="primary wide" data-a="new">＋ 建立新旅程</button><button class="wide" data-a="join">${ic('key')} 貼上邀請連結加入</button>
+    <button class="wide" data-a="import">${ic('folder')} 匯入行程檔</button>
     <button class="wide" data-a="liuqiu">${ic('map')} 載入範本：小琉球三天兩夜</button>
     ${Object.entries(index.list).map(([id, n]) => `<button class="wide" data-a="open" data-id="${esc(id)}">${ic('book')} ${esc(n)}</button>`).join('')}`;
   $('#tabs').innerHTML = '';
@@ -742,6 +742,7 @@ document.addEventListener('click', e => {
   if (a === 'menu') menu();
   if (a === 'new') newTrip();
   if (a === 'liuqiu') loadLiuqiu();
+  if (a === 'import') restore();
   if (a === 'join') join();
   if (a === 'open') openTrip(id);
   if (a === 'preset') {
@@ -784,39 +785,11 @@ async function fromHash() {
   await openTrip(id);
   return true;
 }
-// 內建行程：第一次開啟時自動建立
-async function addSeed() {
-  await openTrip(uid(16), true);
-  for (const r of SEED.data) T.queue.push({ id: r.id, kind: r.kind, patch: r.data });
-  index.list[T.id] = SEED.name;
-  await persist(); await save('index', index); render(); schedule(400);
-}
-// 行程文件更新後：用新內容蓋過行程；打勾、指定的人、成員、記帳和自己新增的項目都保留
-function upgradeSeed() {
-  if (!(tripData().seed < SEED.version)) return;
-  const ids = new Set(SEED.data.map(r => r.id));
-  for (const r of SEED.data) {
-    if (r.kind === 'person') continue;
-    const patch = { ...r.data };
-    if (T.items[r.id] || T.queue.some(o => o.id === r.id)) { delete patch.done; delete patch.owner; delete patch.created; }
-    T.queue.push({ id: r.id, kind: r.kind, patch });
-  }
-  const have = new Map([...Object.entries(T.items).map(([id, i]) => [id, i.kind]), ...T.queue.map(o => [o.id, o.kind])]);
-  for (const [id, kind] of have)
-    if (id.startsWith('bz') && !ids.has(id)) T.queue.push({ id, kind, patch: {}, deleted: true });
-  persist(); render(); toast('行程已更新');
-}
 addEventListener('hashchange', fromHash);
 (async () => {
   index = await load('index') || index;
   const joined = await fromHash();
-  const first = !await load('seeded');
-  if (first) await save('seeded', true);
-  // 用邀請連結進來的人直接看共用那份，不另外建立
-  if (!joined) {
-    if (first && !Object.values(index.list).includes(SEED.name)) await addSeed();
-    else index.current ? await openTrip(index.current) : welcome();
-  }
+  if (!joined) index.current ? await openTrip(index.current) : welcome();
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 })();
