@@ -303,7 +303,7 @@ function fieldsFor(kind, v) {
       [3,'怎麼過去？','step'],['mode','點一個交通方式','icons',MODES],['line','路線／公車號碼','text',{ hint: '例：紅 26' }],['on','上車站','text',{ hint: '在哪一站上車' }],['off','下車站','text',{ hint: '在哪一站下車' }],
       ['ride','車程／路程時間','text',{ hint: '例：約 20 分' }],['route','交通備註（轉乘、備案、票價）','text',{ hint: '例：沒趕上就改搭計程車' }],
       [4,'待多久？','step'],['duration','預計停留時間','quick',['30 分鐘','1 小時','2 小時','半天']],
-      [5,'想補充的（可略過）','step'],['photo','照片','photo'],['link','參考網址','url'],['note','備註','area']];
+      [5,'想補充的（可略過）','step'],['photo','照片','photo'],['link','參考網址','url'],['note','備註','area'],['phone','電話','tel',{ hint: '例：02-1234-5678' }]];
     case 'expense': return [['date','日期','date','required'],['title','項目','text','required'],['cat','分類（可自行輸入）','text',CATS],['amount','金額','number','required'],
       ['cur','幣別','select',CUR],['payer','誰付款','select',P],['split','分攤的人','multi',P]];
     case 'pack': return [['name','物品','text','required'],['owner','誰的','select',[['','共用'],...P]],['qty','數量／備註','text']];
@@ -403,6 +403,7 @@ const empty = text => `<div class="card empty">${text}</div>`;
 const editBtn = (k, id) => `<button class="mini" data-a="edit" data-k="${k}" data-id="${esc(id)}" aria-label="編輯">${ic('edit')}</button>`;
 const pic = p => isImg(p) ? `<img class="photo" src="${p}" alt="" loading="lazy">` : '';
 const note = n => n ? `<p class="soft">${esc(n).replace(/\n/g,'<br>')}</p>` : '';
+const phone = n => n ? `<p>${ic('phone')} <a href="tel:${esc(n.replace(/[^\d+#*-]/g,''))}">${esc(n)}</a></p>` : '';
 const link = (u, t = '開啟連結') => isURL(u) ? `<a class="btn mini" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${ic('link')} ${t}</a> ` : '';
 const mapURL = q => /^https:\/\/naver\.me\/\w+$/.test(q) ? q : tripData().map === 'Naver' ? `https://map.naver.com/p/search/${encodeURIComponent(q)}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 const map = q => q ? `<a class="btn mini" href="${mapURL(q)}" target="_blank" rel="noopener noreferrer">${ic('map')} 地圖</a> ` : '';
@@ -459,7 +460,7 @@ const views = {
       `${note(x.note)}<div class="links">${editLink('transport', x.id)}</div>`, 'card')).join('')
       || empty('還沒有航班或車次。按「新增」填入去程和回程。'))
     + head('住宿資訊','stay') + (st.map(x => fold(x.id, `<h3>${ic('hotel')} ${esc(x.name)}</h3><p>入住：${dt(x.checkin) || '未填'}</p><p>退房：${dt(x.checkout) || '未填'}</p>`,
-      `<p class="soft">${esc(x.address)}</p>${x.phone ? `<p>${ic('phone')} <a href="tel:${esc(x.phone.replace(/[^\d+#*-]/g,''))}">${esc(x.phone)}</a></p>` : ''}${note(x.note)}${pic(x.photo)}<div class="links">${map(x.address || x.name)}${link(x.link)}${editLink('stay', x.id)}</div>`, 'card tape')).join('')
+      `<p class="soft">${esc(x.address)}</p>${phone(x.phone)}${note(x.note)}${pic(x.photo)}<div class="links">${map(x.address || x.name)}${link(x.link)}${editLink('stay', x.id)}</div>`, 'card tape')).join('')
       || empty('還沒有住宿。可以新增任意多間飯店或民宿。'))
     + (hasShops() ? noteList() : '');
   },
@@ -484,7 +485,7 @@ const views = {
       <div class="stops">${today.map((x, i) => `<div class="stop">
         ${i || x.route || x.line || x.on || x.off || x.ride ? `<div class="move"><i></i>${movePill(x)}<span>${moveText(x, i ? today[i-1].place + ' → ' + x.place : '')}${i ? ' ' + directions(today[i-1].address || today[i-1].place, x.address || x.place, x.mode) : ''}</span></div>` : ''}
         <div class="at"><time>${esc(x.time) || '未定'}</time><i></i>${fold(x.id, `<h3>${esc(x.place)}</h3>${x.duration ? `<p class="soft">${ic('clock')} ${esc(x.duration)}</p>` : ''}`,
-          `${note(x.note)}${pic(x.photo)}<div class="links">${map(x.address || x.place)}${link(x.link)}${editLink('plan', x.id)}</div>`, 'card')}</div></div>`).join('') || `<div class="card empty"><p>這天還沒有行程，三步就能排好</p>${flow([['plus','按新增'],['pin','填地點和交通'],['calendar','排進時間軸']])}</div>`}</div>
+          `${note(x.note)}${pic(x.photo)}${x.phone ? `<div class="soft tel">${phone(x.phone)}</div>` : ''}<div class="links">${map(x.address || x.place)}${link(x.link)}${editLink('plan', x.id)}</div>`, 'card')}</div></div>`).join('') || `<div class="card empty"><p>這天還沒有行程，三步就能排好</p>${flow([['plus','按新增'],['pin','填地點和交通'],['calendar','排進時間軸']])}</div>`}</div>
       <div class="addbar"><button class="primary mini" data-a="add" data-k="plan">${ic('plus')} 新增行程</button></div>`;
   },
   money() {
@@ -578,7 +579,6 @@ function welcome() {
   $('#top').innerHTML = `<span class="logo">${ic('plane')}</span><div class="grow"><b>旅遊手冊</b><small>國內、國外都能用</small></div>`;
   $('#view').innerHTML = `<button class="primary wide" data-a="new">＋ 建立新旅程</button><button class="wide" data-a="join">${ic('key')} 貼上邀請連結加入</button>
     <button class="wide" data-a="import">${ic('folder')} 匯入行程檔</button>
-    <button class="wide" data-a="liuqiu">${ic('map')} 載入範本：小琉球三天兩夜</button>
     ${Object.entries(index.list).map(([id, n]) => `<button class="wide" data-a="open" data-id="${esc(id)}">${ic('book')} ${esc(n)}</button>`).join('')}`;
   $('#tabs').innerHTML = '';
 }
@@ -615,7 +615,6 @@ function menu() {
     <button class="wide" data-x="new">${ic('plus')} 新旅程</button>
     <details><summary>備份與其他</summary>
       <div class="two"><button class="wide" data-x="export">${ic('save')} 下載備份</button><button class="wide" data-x="import">${ic('folder')} 匯入備份</button></div>
-      <button class="wide" data-x="liuqiu">${ic('map')} 載入小琉球範本</button>
       <button class="danger wide" data-x="remove" data-id="${esc(T.id)}">${ic('trash')} 刪除「${esc(t.name || '新的旅程')}」</button>
     </details>`;
   d.onclick = async e => {
@@ -624,7 +623,6 @@ function menu() {
     d.close();
     if (x === 'remove') deleteSheet(b.dataset.id);
     if (x === 'settings') editTrip();
-    if (x === 'liuqiu') loadLiuqiu();
     if (x === 'open') openTrip(b.dataset.id);
     if (x === 'new') newTrip();
     if (x === 'export') backup();
@@ -644,7 +642,7 @@ function join() {
 }
 const KINDS = ['store','trip','person','transport','stay','plan','expense','pack','spot','note','day'];
 const rowsNow = () => KINDS.flatMap(k => items(k).map(({ id, ...d }) => ({ id, kind: k, data: d })));
-// 新增、改名或載入範本後，如果和別的旅程同名就提醒
+// 新增或改名後，如果和別的旅程同名就提醒
 async function checkSameName() {
   const cur = T.id, name = String(tripData().name || '').trim();
   const same = Object.keys(index.list).filter(id => id !== cur && name && index.list[id].trim() === name);
@@ -728,64 +726,6 @@ function restore() {
   i.click();
 }
 
-// ───────── 內建範本：小琉球三天兩夜（斗六出發、機車環島） ─────────
-async function loadLiuqiu() {
-  tab = 'plan';
-  await openTrip(uid(16), true);
-  const D = ['2027-01-12', '2027-01-13', '2027-01-14'];
-  let n = 0;
-  const add = (kind, patch, id = uid()) => T.queue.push({ kind, id, patch: { created: Date.now() + n++, ...patch } });
-  add('trip', { name: '小琉球三天兩夜（日期暫定）', type: '國內', place: '屏東小琉球', start: D[0], end: D[2], cur: 'TWD' }, 'trip');
-  [['出發！斗六到小琉球', '下午北側看海'], ['機車環島一圈', '全島'], ['慢遊後返家', '回斗六']]
-    .forEach(([title, area], i) => add('day', { title, area }, 'd' + D[i].replaceAll('-', '')));
-  const ride = (dir, mode, no, from, to, i, a, b, note) =>
-    add('transport', { dir, mode, no, from, to, depart: `${D[i]}T${a}`, arrive: `${D[i]}T${b}`, note });
-  const est = '時間為估計值，請查實際班次';
-  ride('去程', '火車', '台鐵', '斗六火車站', '新左營', 0, '08:00', '10:00', est + '。自強號單程約 405 元');
-  ride('去程', '公車', '台灣好行 9127D', '高鐵左營站', '東琉線碼頭站', 0, '10:30', '11:30', est + '。單程約 122 元');
-  ride('去程', '船', '東琉線交通船', '東港', '小琉球', 0, '12:36', '13:00', '淡季平日班次，訂票時再確認。來回約 450 元');
-  ride('回程', '船', '東琉線交通船', '小琉球', '東港', 2, '15:00', '15:30', '訂票時再確認班次');
-  ride('回程', '公車', '台灣好行 9127D', '東琉線碼頭站', '高鐵左營站', 2, '16:00', '17:00', est);
-  ride('回程', '火車', '台鐵', '新左營', '斗六火車站', 2, '17:00', '19:00', est);
-  add('stay', { name: '小琉球住宿（尚未訂房）', checkin: D[0] + 'T15:00', checkout: D[2] + 'T11:00', note: '入住與退房時間為暫定，訂房後請修改。' });
-  const go = (i, time, place, mode, extra = {}) => add('plan', { date: D[i], time, place, mode, address: '小琉球 ' + place, ...extra });
-  go(0, '08:00', '斗六火車站集合', '步行', { address: '斗六火車站' });
-  go(0, '10:00', '新左營站', '火車', { address: '新左營車站', on: '斗六', off: '新左營', ride: '約 2 小時' });
-  go(0, '11:30', '東琉線碼頭', '公車', { address: '東琉線碼頭 東港', line: '9127D', on: '高鐵左營站', off: '東琉線碼頭站', ride: '約 1 小時' });
-  go(0, '13:00', '上島：白沙尾港', '船', { address: '小琉球 白沙尾觀光港', ride: '約 25 分', route: '12:36 船班' });
-  go(0, '13:15', '租機車、寄行李、午餐', '步行', { address: '小琉球 白沙尾觀光港', note: '帶駕照和身分證件' });
-  go(0, '14:30', '花瓶岩', '機車');
-  go(0, '15:30', '靈山寺', '機車');
-  go(0, '16:15', '杉福漁港看海', '機車', { address: '小琉球 杉福漁港' });
-  go(0, '17:30', '老街晚餐', '機車', { address: '小琉球 白沙尾老街' });
-  go(0, '20:00', '夜間生態導覽（可選）', '步行', { address: '', note: '向民宿預約；冬季潮間帶保育區休養中。' });
-  go(1, '09:00', '美人洞', '機車', { note: '三景點聯票 120 元，限當天使用' });
-  go(1, '10:15', '山豬溝', '機車');
-  go(1, '11:15', '蛤板灣', '機車');
-  go(1, '12:00', '午餐', '機車', { address: '' });
-  go(1, '13:30', '烏鬼洞', '機車', { note: '冬季開放到 17:00' });
-  go(1, '14:30', '落日亭', '機車');
-  go(1, '15:00', '厚石裙礁', '機車');
-  go(1, '15:40', '白燈塔', '機車');
-  go(1, '16:10', '龍蝦洞', '機車', { note: '只在開放的觀景範圍活動' });
-  go(1, '17:00', '回市區晚餐', '機車', { address: '小琉球 白沙尾老街' });
-  go(2, '09:00', '琉行之道', '機車');
-  go(2, '10:30', '中澳沙灘', '機車');
-  go(2, '12:00', '午餐、伴手禮、還車', '機車', { address: '小琉球 白沙尾老街' });
-  go(2, '15:00', '搭船回東港', '步行', { address: '小琉球 白沙尾觀光港' });
-  go(2, '16:00', '高鐵左營站', '公車', { address: '高鐵左營站', line: '9127D', on: '東琉線碼頭站', off: '高鐵左營站', ride: '約 1 小時' });
-  go(2, '19:00', '到家：斗六火車站', '火車', { address: '斗六火車站', on: '新左營', off: '斗六', ride: '約 2 小時' });
-  for (const name of ['花瓶岩', '美人洞', '蛤板灣', '烏鬼洞', '落日亭', '厚石裙礁', '白燈塔', '中澳沙灘'])
-    add('spot', { name, cat: '景點', area: '小琉球', address: '小琉球 ' + name });
-  for (const name of ['身分證件', '機車駕照', '現金', '手機充電器與行動電源', '防風外套', '個人常備藥（含暈船藥）'])
-    add('pack', { name, owner: '' });
-  add('note', { title: '出發前注意', body: '潮間帶保育區每年 12/1–3/31 休養。\n美人洞、山豬溝、烏鬼洞聯票 120 元，冬季 07:30–17:00。\n遇到海龜不摸不追，保持 5 公尺以上。\n班次與票價請出發前再確認。' });
-  add('note', { title: '每人交通＋門票估算', body: '台鐵來回約 810、9127D 來回約 244、船票來回約 450、聯票 120，合計約 1,624 元。住宿、餐飲、租車另計。' });
-  index.list[T.id] = '小琉球三天兩夜';
-  await persist(); await save('index', index); render(); schedule(0);
-  checkSameName();
-}
-
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return;
   const { a, k, id } = b.dataset;
@@ -806,7 +746,6 @@ document.addEventListener('click', e => {
   if (a === 'trip') editTrip();
   if (a === 'menu') menu();
   if (a === 'new') newTrip();
-  if (a === 'liuqiu') loadLiuqiu();
   if (a === 'import') restore();
   if (a === 'join') join();
   if (a === 'open') openTrip(id);

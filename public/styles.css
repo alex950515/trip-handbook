@@ -237,3 +237,5 @@ details[data-o] summary{font-weight:400}details[data-o=addspot] summary,details[
 .at time{padding-top:9px}
 button.owner{flex:none;min-height:30px;padding:2px 10px;font-size:12px;font-weight:600;background:var(--pale);border-color:var(--pale);max-width:7.5em;overflow:hidden;white-space:nowrap}
 .quick button.owner{min-height:38px}
+.tel p{font-size:12px;margin:0}
+.tel a{display:inline-block;padding:6px 0;color:inherit}
