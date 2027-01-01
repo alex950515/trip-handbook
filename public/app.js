@@ -303,7 +303,7 @@ function fieldsFor(kind, v) {
       [3,'怎麼過去？','step'],['mode','點一個交通方式','icons',MODES],['line','路線／公車號碼','text',{ hint: '例：紅 26' }],['on','上車站','text',{ hint: '在哪一站上車' }],['off','下車站','text',{ hint: '在哪一站下車' }],
       ['ride','車程／路程時間','text',{ hint: '例：約 20 分' }],['route','交通備註（轉乘、備案、票價）','text',{ hint: '例：沒趕上就改搭計程車' }],
       [4,'待多久？','step'],['duration','預計停留時間','quick',['30 分鐘','1 小時','2 小時','半天']],
-      [5,'想補充的（可略過）','step'],['photo','照片','photo'],['link','參考網址','url'],['note','備註','area'],['phone','電話','tel',{ hint: '例：02-1234-5678' }]];
+      [5,'想補充的（可略過）','step'],['photo','照片','photo'],['phone','電話','tel',{ hint: '例：02-1234-5678' }],['link','參考網址','url'],['note','備註','area']];
     case 'expense': return [['date','日期','date','required'],['title','項目','text','required'],['cat','分類（可自行輸入）','text',CATS],['amount','金額','number','required'],
       ['cur','幣別','select',CUR],['payer','誰付款','select',P],['split','分攤的人','multi',P]];
     case 'pack': return [['name','物品','text','required'],['owner','誰的','select',[['','共用'],...P]],['qty','數量／備註','text']];
