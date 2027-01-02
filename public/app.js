@@ -78,7 +78,7 @@ const save = (k, v) => kv('readwrite', s => s.put(v, k));
 let T = null;               // 目前旅程 {id, items, queue, since, sinceId, create}
 let index = { current: null, list: {} };
 const remove = k => kv('readwrite', s => s.delete(k));
-let tab = 'plan', day = null, spotShow = '全部', packWho = '全部', packNew = '', status = '', syncing = false, timer;
+let tab = 'plan', day = null, spotShow = '全部', packWho = '全部', packNew = '', status = '', problem = '', fails = 0, syncing = false, timer;
 
 const persist = () => T && save('trip:' + T.id, T).catch(() => toast('這台裝置空間不足，無法儲存'));
 
@@ -118,7 +118,7 @@ function schedule(ms = 5000) { clearTimeout(timer); timer = setTimeout(sync, ms)
 
 async function sync() {
   if (!T || syncing) return schedule();
-  if (!navigator.onLine) { setStatus('離線中，連上網路後自動上傳'); return schedule(); }
+  if (!navigator.onLine) { setStatus('離線中，連上網路後自動上傳', '目前離線'); return schedule(); }
   syncing = true;
   const t = T;
   try {
@@ -130,12 +130,12 @@ async function sync() {
         if (ops.length >= 40 || (ops.length && size + n > 900000)) break;
         ops.push(o); size += n;
       }
-      const res = await fetch('/api/sync', { method: 'POST',
+      const res = await fetch('/api/sync', { method: 'POST', signal: AbortSignal.timeout?.(60000),
         headers: { 'Content-Type': 'application/json', 'X-Trip': t.id },
         body: JSON.stringify({ ops, since: t.since, sinceId: t.sinceId, create: !!t.create }) });
       if (t.removed) return;
       if (res.status === 410) { await forget(t.id); toast('這個旅程已被刪除'); return; }
-      if (res.status === 404) { setStatus('雲端找不到這個旅程，請確認邀請連結'); return; }
+      if (res.status === 404) { if (t === T) setStatus('雲端找不到這個旅程，請確認邀請連結', '雲端找不到這個旅程，請確認邀請連結'); return; }
       if (!res.ok) throw new Error(res.status);
       const r = await res.json();
       if (t.removed) return;
@@ -153,21 +153,33 @@ async function sync() {
       more = r.more || t.queue.length > 0;
       await save('trip:' + t.id, t);
     }
-    setStatus('已同步');
+    if (t === T) { fails = 0; setStatus('已同步'); }
     const name = t === T && tripData().name;
     if (name && index.list[t.id] !== name) { index.list[t.id] = name; await save('index', index); }
     if (changed && t === T) render();
-  } catch { setStatus('暫時無法同步，稍後重試'); }
+  } catch { if (t === T) setStatus('暫時無法同步，稍後重試', ++fails > 1 ? '暫時無法同步，會自動重試' : ''); }   // 連續失敗才提醒，避免閃一下
   finally { syncing = false; schedule(t === T && !t.queue.length ? 5000 : 3000); }
 }
-function setStatus(s) { status = s; const el = $('#status'); if (el) el.textContent = statusText(); }
+function setStatus(s, bad = '') {
+  status = s; problem = bad;
+  const el = $('#status'); if (el) { el.textContent = statusText(); el.dataset.s = statusKind(); }
+  showProblem();
+}
+const statusKind = () => problem ? 'bad' : T.queue.length || status !== '已同步' ? 'wait' : 'ok';
+// 平常不顯示，同步有問題時才出現在分頁列下方
+function showProblem() {
+  const el = $('#problem'); if (!el) return;
+  const text = T && problem ? problem + (T.queue.length ? `，${T.queue.length} 筆修改還沒上傳（已存在這台裝置）` : '') : '';
+  if (el.textContent !== text) el.textContent = text;
+  el.hidden = !text;
+}
 const statusText = () => T.queue.length
   ? `${T.queue.length} 筆待上傳${status && status !== '已同步' ? '・' + status : ''}` : status === '已同步' ? '已同步・旅伴共用' : status || '連線中…';
 
 async function openTrip(id, create) {
   T = await load('trip:' + id) || { id, items: {}, queue: [], since: 0, sinceId: '', create };
   index.current = id; index.list[id] ??= '新的旅程';
-  day = null; packWho = '全部'; packNew = ''; status = '';
+  day = null; packWho = '全部'; packNew = ''; status = problem = ''; fails = 0;
   await persist(); await save('index', index);
   render(); schedule(0);
 }
@@ -207,6 +219,13 @@ const invite = () => `${location.origin}/#t=${T.id}`;
 const tripFrom = s => (String(s).match(/(?:#t=|^)\s*([A-Za-z0-9_-]{22})\s*$/) || [])[1];
 
 // ───────── 表單 ─────────
+// 只留下這次改過的欄位（或原本沒存過的預設值），避免蓋掉旅伴同時改的其他欄位
+const changes = (old, v, before) => Object.fromEntries(Object.entries(v).filter(([k, x]) =>
+  JSON.stringify(x) !== JSON.stringify(before[k]) || (old[k] == null && x != null && x !== '')));
+const putChanges = (kind, id, old, v, before) => {
+  const patch = changes(old, v, before);
+  Object.keys(patch).length ? put(kind, id, patch) : render();
+};
 // 欄位：[key, 標籤, 型別, 選項]
 function form(title, fields, value, onSave, onDelete, live) {
   const d = $('#sheet');
@@ -258,16 +277,20 @@ function form(title, fields, value, onSave, onDelete, live) {
     if (x === 'del') { d.close(); onDelete(); }
     if (x === 'nophoto') { photo = ''; preview(); }
   };
-  d.querySelector('form').onsubmit = e => {
-    e.preventDefault();
-    const f = new FormData(e.target), out = {};
+  const read = () => {
+    const f = new FormData(d.querySelector('form')), out = {};
     for (const [k, , type] of fields) {
       if (type === 'step') continue;
       if (type === 'photo') out[k] = photo || null;
       else if (type === 'multi') out[k] = f.getAll(k);
       else out[k] = String(f.get(k) || '').trim();
     }
-    if (onSave(out) !== false) d.close();
+    return out;
+  };
+  const before = read();   // 剛打開時的內容，儲存時用來找出改過的欄位
+  d.querySelector('form').onsubmit = e => {
+    e.preventDefault();
+    if (onSave(read(), before) !== false) d.close();
   };
   d.showModal();
 }
@@ -324,7 +347,7 @@ function edit(kind, id) {
   if (kind === 'expense' && !people().length) { toast('請先新增同行成員'); return editTrip(); }
   const cur = id ? items(kind).find(i => i.id === id) : defaults(kind);
   if (!cur) return;
-  form((id ? '編輯' : '新增') + NAMES[kind], fieldsFor(kind, cur), cur, v => {
+  form((id ? '編輯' : '新增') + NAMES[kind], fieldsFor(kind, cur), cur, (v, before) => {
     if (kind === 'expense') {
       v.amount = Number(v.amount);
       if (!(v.amount > 0)) { toast('金額要大於 0'); return false; }
@@ -332,7 +355,7 @@ function edit(kind, id) {
     }
     if (kind === 'stay' && v.checkin && v.checkout && v.checkout <= v.checkin) { toast('Check out 要晚於 Check in'); return false; }
     if (kind === 'plan') day = v.date;
-    put(kind, id || uid(), id ? v : { ...v, created: Date.now() });
+    id ? putChanges(kind, id, cur, v, before) : put(kind, uid(), { ...v, created: Date.now() });
   }, id && (() => { put(kind, id, {}, true); toast('已刪除', () => put(kind, id, {}, false)); }), kind === 'plan' && planPreview);
 }
 
@@ -371,7 +394,7 @@ function editTrip() {
   form('旅程設定', [['name','旅程名稱','text','required'],['type','國內或國外','select',['國內','國外']],['place','地點（國家／城市）','text'],
     ['start','出發日期','date'],['end','回程日期','date'],['people','同行成員（一行一位）','area'],
     ['','進階：幣別、地圖','more'],['cur','結算幣別','select',CUR],['map','地圖按鈕開哪個（韓國建議 Naver）','select',['Google','Naver']],['','','endmore']],
-    { type:'國內', cur:'TWD', ...t, people: P.map(p => p.name).join('\n') }, v => {
+    { type:'國內', cur:'TWD', ...t, people: P.map(p => p.name).join('\n') }, (v, before) => {
       if (v.start && v.end && v.end < v.start) { toast('回程日期不能早於出發日期'); return false; }
       const names = [...new Set(v.people.split('\n').map(s => s.trim()).filter(Boolean))].slice(0, 20);
       delete v.people;
@@ -386,7 +409,7 @@ function editTrip() {
       for (const p of left) if (!used.has(p.id)) put('person', p.id, {}, true); else toast(`${p.name} 有帳目紀錄，先保留`);
       index.list[T.id] = v.name; save('index', index);
       shiftDates(t, v);
-      put('trip', 'trip', v);
+      putChanges('trip', 'trip', t, v, before);
       if (v.name.trim() !== String(t.name || '').trim()) setTimeout(checkSameName, 100);
     });
 }
@@ -396,7 +419,7 @@ const flow = steps => `<div class="flow">${steps.map(([i, t]) => `<div><span cla
 const TABS = [['pack','bag','行前準備'],['home','plane','航班住宿'],['plan','calendar','每日行程'],['info','book','資料']];
 const tabName = (k, l) => k === 'info' && hasShops() ? '附近超商' : k === 'home' && tripData().type !== '國外' ? '交通住宿' : l;
 const title = k => { const t = TABS.find(x => x[0] === k); return `<div class="title"><span class="round">${ic(t[1])}</span><h1>${tabName(k, t[2])}</h1></div>`; };
-const syncRow = () => `<div class="sync"><button class="plain" data-a="sync" aria-label="更新"><span id="status">${esc(statusText())}</span></button></div>`;
+const syncRow = () => `<div class="sync"><button class="plain" data-a="sync" aria-label="更新"><span id="status" data-s="${statusKind()}">${esc(statusText())}</span></button></div>`;
 const progress = (label, n, all) => `<div class="card blue progress row mid"><b>${label}</b><div class="bar grow"><i style="width:${all ? n / all * 100 : 0}%"></i></div><span><b>${n}</b> / ${all}</span></div>`;
 const head = (title, kind, label = '＋ 新增') => `<h2><span>${title}</span><button class="mini" data-a="add" data-k="${kind}">${label}</button></h2>`;
 const empty = text => `<div class="card empty">${text}</div>`;
@@ -554,7 +577,7 @@ function render() {
   const drafts = {}, f = document.activeElement?.dataset?.draft, sx = $('#tabs').scrollLeft;
   document.querySelectorAll('#view [data-draft]').forEach(e => drafts[e.dataset.draft] = e.value);
   const t = tripData();
-  $('#top').innerHTML = `<span class="logo">${ic('plane')}</span><div class="grow"><b>${esc(t.name) || '新的旅程'}</b>
+  $('#top').innerHTML = `<span class="logo"><img src="/icons/logo.webp" alt=""></span><div class="grow"><b>${esc(t.name) || '新的旅程'}</b>
     <small>${t.start ? `${t.start.replaceAll('-','.')} – ${(t.end || t.start).slice(5).replace('-','.')}` : '尚未設定日期'}</small></div>
     <button class="icon yellow" data-a="share" aria-label="邀請旅伴">${ic('share')}</button><button class="mini" data-a="menu">${ic('gear')} 設定</button>`;
   const hide = t.hide || [];   // 這趟用不到的頁籤
@@ -567,6 +590,7 @@ function render() {
     if (e.dataset.draft === f) e.focus({ preventScroll: true });
   }
   filterStops();
+  showProblem();
   const nav = $('#tabs'), cur = nav.querySelector('[aria-current]');
   nav.scrollLeft = sx;
   if (cur.offsetLeft < sx || cur.offsetLeft + cur.offsetWidth > sx + nav.clientWidth) nav.scrollLeft = cur.offsetLeft - 60;
@@ -576,11 +600,12 @@ function filterStops() {
   document.querySelectorAll('.stop').forEach(e => e.hidden = !e.textContent.toLowerCase().includes(q));
 }
 function welcome() {
-  $('#top').innerHTML = `<span class="logo">${ic('plane')}</span><div class="grow"><b>旅遊手冊</b><small>國內、國外都能用</small></div>`;
+  $('#top').innerHTML = `<span class="logo"><img src="/icons/logo.webp" alt=""></span><div class="grow"><b>旅遊手冊</b><small>國內、國外都能用</small></div>`;
   $('#view').innerHTML = `<button class="primary wide" data-a="new">＋ 建立新旅程</button><button class="wide" data-a="join">${ic('key')} 貼上邀請連結加入</button>
     <button class="wide" data-a="import">${ic('folder')} 匯入行程檔</button>
     ${Object.entries(index.list).map(([id, n]) => `<button class="wide" data-a="open" data-id="${esc(id)}">${ic('book')} ${esc(n)}</button>`).join('')}`;
   $('#tabs').innerHTML = '';
+  showProblem();
 }
 function linkSheet() {
   const d = $('#sheet');
@@ -739,7 +764,7 @@ document.addEventListener('click', e => {
   if (a === 'show') { const o = ['全部','已打卡','未打卡']; spotShow = o[(o.indexOf(spotShow) + 1) % o.length]; render(); }
   if (a === 'brand') { shopBrand = id; render(); }
   if (a === 'sync') { schedule(0); toast('正在更新'); }
-  if (a === 'daytitle') form('當日主題', fieldsFor('day'), items('day').find(d => d.id === id) || {}, v => put('day', id, v));
+  if (a === 'daytitle') { const old = items('day').find(d => d.id === id) || {}; form('當日主題', fieldsFor('day'), old, (v, before) => putChanges('day', id, old, v, before)); }
   if (a === 'del') { put(k, id, {}, true); toast('已刪除', () => put(k, id, {}, false)); }
   if (a === 'edit') edit(k, id);
   if (a === 'toggle') put(k, id, { done: b.getAttribute('aria-pressed') !== 'true' });
@@ -775,6 +800,7 @@ function quickAdd(f) {
 }
 document.addEventListener('submit', e => { if (e.target.matches('[data-quick]')) { e.preventDefault(); quickAdd(e.target); } });
 addEventListener('online', () => schedule(0));
+addEventListener('offline', () => schedule(0));
 // 離開超過 30 分鐘或跨日後回來，視為重新打開：回到每日行程的當日（短暫切去看地圖則留在原畫面）
 let leftAt = 0, leftDay = '';
 document.addEventListener('visibilitychange', () => {
